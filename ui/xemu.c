@@ -45,6 +45,7 @@
 #include "xui/xemu-hud.h"
 #include "xemu-input.h"
 #include "xemu-settings.h"
+#include "xemu-music.h"
 #include "xemu-snapshots.h"
 #include "xemu-version.h"
 #include "xemu-os-utils.h"
@@ -1502,6 +1503,8 @@ int main(int argc, char **argv)
     xemu_input_init();
     xemu_main_loop_unlock();
 
+    xemu_music_init();
+
     struct xemu_console *scon = &scon_list[0];
     while (!qatomic_read(&qemu_exiting)) {
         poll_events(scon);
@@ -1521,6 +1524,7 @@ int main(int argc, char **argv)
             last_render = qemu_clock_get_ns(QEMU_CLOCK_REALTIME);
         }
     }
+    xemu_music_shutdown();
     qemu_sem_post(&display_shutdown_sem);
     qemu_thread_join(&thread);
     display_finalize();

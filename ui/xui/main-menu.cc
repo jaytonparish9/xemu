@@ -38,6 +38,7 @@
 #include "../xemu-version.h"
 #include "../xemu-net.h"
 #include "../xemu-os-utils.h"
+#include "../xemu-music.h"
 #include "../xemu-texture-pack.h"
 #include "../xemu-xbe.h"
 
@@ -776,11 +777,11 @@ void MainMenuInputView::PopulateTableController(ControllerState *state)
     }
 }
 
-static void OpenTextureFolder(char *path)
+static void OpenHostFolder(char *path)
 {
     char *uri = g_filename_to_uri(path, NULL, NULL);
     if (!uri || !SDL_OpenURL(uri)) {
-        xemu_queue_error_message("Failed to open texture folder");
+        xemu_queue_error_message("Failed to open folder");
     }
     g_free(uri);
     g_free(path);
@@ -844,11 +845,11 @@ void MainMenuDisplayView::Draw()
     }
     ImGui::SameLine();
     if (ImGui::Button("Open replace folder")) {
-        OpenTextureFolder(xemu_texture_pack_get_replace_dir(true));
+        OpenHostFolder(xemu_texture_pack_get_replace_dir(true));
     }
     ImGui::SameLine();
     if (ImGui::Button("Open dump folder")) {
-        OpenTextureFolder(xemu_texture_pack_get_dump_dir(true));
+        OpenHostFolder(xemu_texture_pack_get_dump_dir(true));
     }
 
     SectionTitle("Window");
@@ -939,6 +940,34 @@ void MainMenuAudioView::Draw()
     Toggle("DSP JIT engine", &g_config.audio.use_dsp_jit,
            "Use DSP JIT engine");
 
+    SectionTitle("Music");
+    char *status = xemu_music_get_status();
+    std::string playing = "Play your own songs while a game is running";
+    if (*status) {
+        playing = std::string("Now playing: ") + status;
+    }
+    Toggle("Music player", &g_config.audio.music.enable, playing.c_str());
+    g_free(status);
+    Toggle("Shuffle", &g_config.audio.music.shuffle,
+           "Play songs in random order");
+    char music_buf[32];
+    snprintf(music_buf, sizeof(music_buf), "Music volume (%d%%)",
+             (int)(g_config.audio.music.volume * 100));
+    Slider("Music volume", &g_config.audio.music.volume, music_buf);
+    char *folder = xemu_music_get_folder(false);
+    FilePicker("Music folder", folder, nullptr, 0, true, xemu_music_set_folder);
+    g_free(folder);
+    if (ImGui::Button("Previous song")) {
+        xemu_music_prev();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Next song")) {
+        xemu_music_next();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Open music folder")) {
+        OpenHostFolder(xemu_music_get_folder(true));
+    }
 }
 
 NetworkInterface::NetworkInterface(pcap_if_t *pcap_desc, char *_friendlyname)

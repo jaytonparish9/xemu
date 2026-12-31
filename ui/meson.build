@@ -29,6 +29,7 @@ xemu_ss.add(files(
 
   'xemu.c',
   'xemu-data.c',
+  'xemu-music.cc',
   'xemu-snapshots.c',
   'xemu-texture-pack.cc',
   'xemu-thumbnail.cc',
@@ -55,7 +56,7 @@ elif host_os == 'windows'
 elif host_os == 'darwin'
   xemu_ss.add(files('xemu-os-utils-macos.m'))
 endif
-xemu_ss.add(imgui, implot, stb_image, sdl, opengl, fa, fpng, json, fatx, tomlplusplus, genconfig)
+xemu_ss.add(imgui, implot, stb_image, audio_decoders, sdl, opengl, fa, fpng, json, fatx, tomlplusplus, genconfig)
 system_ss.add_all(xemu_ss)
 
 system_ss.add(when: pixman, if_true: files('console-vc.c'), if_false: files('console-vc-stubs.c'))

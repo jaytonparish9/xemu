@@ -17,3 +17,8 @@ fpng = declare_dependency(include_directories: 'fpng', link_with: libfpng)
 json = dependency('nlohmann_json', required: true)
 libfatx = static_library('fatx', sources: files('fatx/fatx.c') + genh)
 fatx = declare_dependency(include_directories: 'fatx', link_with: libfatx)
+
+libaudio_decoders = static_library('audio_decoders',
+                                   sources: 'audio_decoders/audio_decoders_impl.c')
+audio_decoders = declare_dependency(include_directories: 'audio_decoders',
+                                    link_with: libaudio_decoders)

@@ -333,6 +333,15 @@ audio:
   volume_limit:
     type: number
     default: 1
+  music:
+    enable: bool
+    folder: string
+    shuffle:
+      type: bool
+      default: true
+    volume:
+      type: number
+      default: 0.5
 
 net:
   enable: bool
