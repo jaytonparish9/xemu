@@ -23,6 +23,7 @@
 #include "hw/display/vga_int.h"
 #include "hw/xbox/nv2a/debug_gl.h"
 #include "hw/xbox/nv2a/nv2a_int.h"
+#include "ui/xemu-settings.h"
 #include "hw/xbox/nv2a/pgraph/util.h"
 #include "renderer.h"
 
@@ -390,14 +391,42 @@ void pgraph_gl_sync(NV2AState *d)
 
     /* Wait for queued commands to complete */
     pgraph_gl_upload_surface_data(d, surface, !tcg_enabled());
-    gl_fence();
+
+    PGRAPHGLState *r = d->pgraph.gl_renderer_state;
+    bool async = g_config.perf.async_frames;
+    GLsync render_fence = NULL;
+    if (async) {
+        /* Let the GPU do the waiting */
+        render_fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        glFlush();
+    } else {
+        gl_fence();
+    }
     ASSERT_NO_GL_ERROR();
 
     /* Render framebuffer in display context */
     glo_set_current(g_nv2a_context_display);
+    if (render_fence) {
+        glWaitSync(render_fence, 0, GL_TIMEOUT_IGNORED);
+        glDeleteSync(render_fence);
+    }
     render_display(d, surface);
-    gl_fence();
+    if (async) {
+        if (r->display_fence) {
+            glDeleteSync(r->display_fence);
+        }
+        r->display_fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        glFlush();
+    } else {
+        gl_fence();
+    }
     ASSERT_NO_GL_ERROR();
+
+    r->displayed.valid = true;
+    r->displayed.addr = surface->vram_addr;
+    r->displayed.line_offset = vga_display_params.line_offset;
+    r->displayed.draw_time = surface->draw_time;
+    r->displayed.scale = d->pgraph.surface_scale_factor;
 
     /* Switch back to original context */
     glo_set_current(g_nv2a_context_render);
@@ -433,11 +462,31 @@ int pgraph_gl_get_framebuffer_surface(NV2AState *d)
         );
 
     surface->frame_time = pg->frame_time;
+
+    if (g_config.perf.skip_duplicate_frames && r->displayed.valid &&
+        r->displayed.addr == surface->vram_addr &&
+        r->displayed.line_offset == vga_display_params.line_offset &&
+        r->displayed.draw_time == surface->draw_time &&
+        r->displayed.scale == pg->surface_scale_factor &&
+        !surface->upload_pending &&
+        !(d->pvideo.regs[NV_PVIDEO_BUFFER] & NV_PVIDEO_BUFFER_0_USE)) {
+        /* Nothing new. Don't bother the renderer. */
+        qemu_mutex_unlock(&d->pfifo.lock);
+        return r->gl_display_buffer;
+    }
+
     qemu_event_reset(&d->pgraph.sync_complete);
     qatomic_set(&pg->sync_pending, true);
     pfifo_kick(d);
     qemu_mutex_unlock(&d->pfifo.lock);
     qemu_event_wait(&d->pgraph.sync_complete);
+
+    if (r->display_fence) {
+        /* Contexts share objects, so this can be done in the UI context */
+        glWaitSync(r->display_fence, 0, GL_TIMEOUT_IGNORED);
+        glDeleteSync(r->display_fence);
+        r->display_fence = NULL;
+    }
 
     return r->gl_display_buffer;
 }

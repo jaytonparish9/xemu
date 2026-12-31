@@ -306,6 +306,19 @@ void xemu_hud_update(void)
         }
     }
 
+    if (g_config.display.ui.show_fps && runstate_is_running()) {
+        char text[16];
+        snprintf(text, sizeof(text), "%d FPS", g_nv2a_stats.increment_fps);
+        ImDrawList *draw_list = ImGui::GetBackgroundDrawList();
+        ImFont *font = g_font_mgr.m_menu_font_medium;
+        float scale = g_viewport_mgr.m_scale;
+        float size = 20 * scale;
+        ImVec2 pos(12 * scale, 10 * scale);
+        draw_list->AddText(font, size, ImVec2(pos.x + scale, pos.y + scale),
+                           IM_COL32(0, 0, 0, 200), text);
+        draw_list->AddText(font, size, pos, IM_COL32(255, 255, 255, 230), text);
+    }
+
     first_boot_window.Draw();
     monitor_window.Draw();
     apu_window.Draw();

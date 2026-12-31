@@ -69,6 +69,11 @@ void MainMenuGeneralView::Draw()
     Toggle("Cache shaders to disk", &g_config.perf.cache_shaders,
            "Reduce stutter in games by caching previously generated shaders");
 
+    Toggle("Skip duplicate frames", &g_config.perf.skip_duplicate_frames,
+           "Don't interrupt the game to show a frame again (OpenGL only)");
+    Toggle("Async frames (experimental)", &g_config.perf.async_frames,
+           "Let the processor start on the next frame while the graphics card "
+           "finishes the last one (OpenGL only)");
     Toggle("Unlock frame rate (experimental)",
            &g_config.perf.unlock_frame_rate,
            "Let games that hold themselves to 30 FPS run at up to 60. May make "
@@ -808,6 +813,15 @@ void MainMenuDisplayView::Draw()
         nv2a_set_surface_scale_factor(rendering_scale+1);
     }
 
+    ChevronCombo("Anisotropic filtering",
+                 &g_config.display.quality.anisotropic_filtering,
+                 "Game default\0"
+                 "2x\0"
+                 "4x\0"
+                 "8x\0"
+                 "16x\0",
+                 "Sharpen surfaces seen at an angle, like the field");
+
     SectionTitle("Texture packs");
     if (Toggle("Replace textures", &g_config.display.textures.replace,
                "Use images from the replace folder instead of game textures")) {
@@ -869,6 +883,8 @@ void MainMenuDisplayView::Draw()
     SectionTitle("Interface");
     Toggle("Show main menu bar", &g_config.display.ui.show_menubar,
            "Show main menu bar when mouse is activated");
+    Toggle("Show FPS", &g_config.display.ui.show_fps,
+           "Show the frame rate of the game in the upper-left corner");
     Toggle("Show notifications", &g_config.display.ui.show_notifications,
            "Display notifications in upper-right corner");
     Toggle("Hide mouse cursor", &g_config.display.ui.hide_cursor,

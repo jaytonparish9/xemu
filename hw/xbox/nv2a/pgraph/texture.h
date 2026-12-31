@@ -64,6 +64,10 @@ hwaddr pgraph_get_texture_palette_phys_addr_length(PGRAPHState *pg, int texture_
 TextureShape pgraph_get_texture_shape(PGRAPHState *pg, int texture_idx);
 size_t pgraph_get_texture_length(PGRAPHState *pg, TextureShape *shape);
 
+/* Apply the user setting for anisotropic filtering, if any */
+uint32_t pgraph_get_texture_max_anisotropy(const TextureShape *shape,
+                                           uint32_t max_anisotropy);
+
 static inline float pgraph_convert_lod_bias_to_float(uint32_t lod_bias)
 {
     int sign_extended_bias = lod_bias;

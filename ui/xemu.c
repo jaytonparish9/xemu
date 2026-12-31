@@ -1506,6 +1506,20 @@ int main(int argc, char **argv)
     while (!qatomic_read(&qemu_exiting)) {
         poll_events(scon);
         gl_render_frame(scon);
+
+        /* Without vsync, drawing the window as fast as possible only takes time
+         * away from the guest. */
+        if (g_config.perf.skip_duplicate_frames &&
+            !g_config.display.window.vsync) {
+            static int64_t last_render;
+            const int64_t min_interval_ns = 4 * SCALE_MS;
+            int64_t elapsed =
+                qemu_clock_get_ns(QEMU_CLOCK_REALTIME) - last_render;
+            if (elapsed >= 0 && elapsed < min_interval_ns) {
+                SDL_DelayNS(min_interval_ns - elapsed);
+            }
+            last_render = qemu_clock_get_ns(QEMU_CLOCK_REALTIME);
+        }
     }
     qemu_sem_post(&display_shutdown_sem);
     qemu_thread_join(&thread);

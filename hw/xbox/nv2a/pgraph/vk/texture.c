@@ -1132,6 +1132,8 @@ static void create_texture(PGRAPHState *pg, int texture_idx)
         1 << (GET_MASK(pgraph_reg_r(pg, NV_PGRAPH_TEXCTL0_0 + texture_idx*4),
                        NV_PGRAPH_TEXCTL0_0_MAX_ANISOTROPY));
 
+    max_anisotropy = pgraph_get_texture_max_anisotropy(&state, max_anisotropy);
+
     TextureKey key;
     memset(&key, 0, sizeof(key));
     key.state = state;

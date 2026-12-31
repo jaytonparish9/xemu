@@ -20,6 +20,7 @@
  */
 
 #include "hw/xbox/nv2a/nv2a_int.h"
+#include "ui/xemu-settings.h"
 #include "hw/xbox/nv2a/pgraph/pgraph.h"
 #include "debug.h"
 #include "renderer.h"
@@ -101,8 +102,24 @@ static void pgraph_gl_finalize(NV2AState *d)
 
 static void pgraph_gl_flip_stall(NV2AState *d)
 {
+    PGRAPHGLState *r = d->pgraph.gl_renderer_state;
+
     NV2A_GL_DFRAME_TERMINATOR();
-    glFinish();
+
+    if (r->frame_fence) {
+        /* Don't get ahead by more than one frame */
+        glClientWaitSync(r->frame_fence, GL_SYNC_FLUSH_COMMANDS_BIT,
+                         (GLuint64)(5000000000));
+        glDeleteSync(r->frame_fence);
+        r->frame_fence = NULL;
+    }
+
+    if (g_config.perf.async_frames) {
+        r->frame_fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        glFlush();
+    } else {
+        glFinish();
+    }
 }
 
 static void pgraph_gl_flush(NV2AState *d)

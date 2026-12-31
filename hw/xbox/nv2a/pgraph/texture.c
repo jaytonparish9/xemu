@@ -22,6 +22,7 @@
 #include "hw/xbox/nv2a/nv2a_int.h"
 #include "texture.h"
 #include "util.h"
+#include "ui/xemu-settings.h"
 
 const BasicColorFormatInfo kelvin_color_format_info_map[66] = {
     [NV097_SET_TEXTURE_FORMAT_COLOR_SZ_Y8] = { 1, false },
@@ -192,6 +193,21 @@ size_t pgraph_get_texture_length(PGRAPHState *pg, TextureShape *shape)
     }
 
     return length;
+}
+
+uint32_t pgraph_get_texture_max_anisotropy(const TextureShape *shape,
+                                           uint32_t max_anisotropy)
+{
+    int setting = g_config.display.quality.anisotropic_filtering;
+
+    /* Only for textures that are used at a distance. Others, e.g. for menus and
+     * post processing, may rely on exact sampling. */
+    if (setting == CONFIG_DISPLAY_QUALITY_ANISOTROPIC_FILTERING_GAME ||
+        shape->levels <= 1) {
+        return max_anisotropy;
+    }
+
+    return MAX(max_anisotropy, 1u << setting);
 }
 
 TextureShape pgraph_get_texture_shape(PGRAPHState *pg, int texture_idx)

@@ -177,6 +177,17 @@ typedef struct PGRAPHGLState {
     GLsizei gl_display_buffer_height;
     GLenum gl_display_buffer_format;
     GLenum gl_display_buffer_type;
+    GLsync display_fence; /* Set when the display buffer is still being drawn */
+    GLsync frame_fence; /* End of the previous frame */
+
+    /* What the display buffer was last rendered from */
+    struct {
+        bool valid;
+        hwaddr addr;
+        uint32_t line_offset;
+        int draw_time;
+        unsigned int scale;
+    } displayed;
 
     Lru element_cache;
     VertexLruNode *element_cache_entries;

@@ -237,6 +237,10 @@ display:
     surface_scale:
       type: integer
       default: 1
+    anisotropic_filtering:
+      type: enum
+      values: [game, 2x, 4x, 8x, 16x]
+      default: game
   textures:
     dump: bool
     dump_dir: string
@@ -263,6 +267,7 @@ display:
       type: bool
       default: true
   ui:
+    show_fps: bool
     show_menubar:
       type: bool
       default: true
@@ -378,6 +383,8 @@ perf:
   cache_shaders:
     type: bool
     default: true
+  skip_duplicate_frames: bool
+  async_frames: bool
   unlock_frame_rate: bool
   frame_rate_limit:
     type: integer
