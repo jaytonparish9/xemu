@@ -30,8 +30,9 @@ unsigned int nv2a_get_surface_scale_factor(void);
 const uint8_t *nv2a_get_dac_palette(void);
 int nv2a_get_screen_off(void);
 
-/* Wait until the guest has a finished frame that is waiting for the next
- * vblank to be shown. Returns false on timeout. */
+/* Check if the guest has a finished frame that is waiting to be shown by a
+ * vblank, or wait until there is one. The latter returns false on timeout. */
+bool nv2a_is_flip_pending(void);
 bool nv2a_wait_for_pending_flip(int timeout_ms);
 
 #endif

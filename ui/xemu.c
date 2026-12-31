@@ -765,12 +765,83 @@ static void vblank_timer_callback(void *opaque)
     timer_mod_ns(vblank_timer, now + vblank_interval_ns);
 }
 
+static void deliver_vblank(struct xemu_console *scon)
+{
+    if (!qatomic_read(&qemu_exiting)) {
+        xemu_main_loop_lock();
+        process_vblank(scon);
+        xemu_main_loop_unlock();
+    }
+}
+
+/* Wait for the guest to show its pending frame in response to a vblank */
+static bool wait_for_flip_done(void)
+{
+    for (int i = 0; i < 10; i++) {
+        if (!nv2a_is_flip_pending()) {
+            return true;
+        }
+        SDL_DelayPrecise(100 * SCALE_US);
+    }
+    return !nv2a_is_flip_pending();
+}
+
+/* Unlocked frame rate: Vblanks are delivered at the normal rate, plus extra
+ * ones whenever a finished frame is waiting and the previous frame has been
+ * shown for at least one normal interval. This way neither frames that are
+ * late, nor frames that the guest holds for more than one vblank (e.g. to lock
+ * itself to 30 FPS), have to wait for longer than needed. */
+static void run_unlocked_vblank(struct xemu_console *scon, int64_t *next_vblank,
+                                int64_t *last_shown)
+{
+    const int max_vblanks_per_frame = 4;
+    int64_t earliest = *last_shown + vblank_interval_ns;
+    int64_t now = qemu_clock_get_ns(QEMU_CLOCK_REALTIME);
+
+    while (now < *next_vblank) {
+        int64_t remaining = *next_vblank - now;
+        if (nv2a_is_flip_pending()) {
+            if (now >= earliest) {
+                break;
+            }
+            SDL_DelayPrecise(MIN(remaining, earliest - now));
+        } else if (remaining >= SCALE_MS) {
+            nv2a_wait_for_pending_flip(remaining / SCALE_MS);
+        } else {
+            SDL_DelayPrecise(remaining);
+        }
+        now = qemu_clock_get_ns(QEMU_CLOCK_REALTIME);
+    }
+
+    if (now >= earliest && nv2a_is_flip_pending()) {
+        for (int i = 0; i < max_vblanks_per_frame; i++) {
+            deliver_vblank(scon);
+            if (wait_for_flip_done()) {
+                break;
+            }
+        }
+        /* Keep an even pace, unless the frame was late */
+        *last_shown = MAX(earliest, now - SCALE_MS);
+        *next_vblank = *last_shown + vblank_interval_ns;
+    } else {
+        deliver_vblank(scon);
+        *next_vblank = MAX(*next_vblank, now - (int64_t)vblank_interval_ns) +
+                       vblank_interval_ns;
+    }
+}
+
 static void *vblank_timer_thread(void *opaque)
 {
     struct xemu_console *scon = (struct xemu_console *)opaque;
     int64_t next_vblank = qemu_clock_get_ns(QEMU_CLOCK_REALTIME);
+    int64_t last_shown = 0;
 
     while (!qatomic_read(&qemu_exiting)) {
+        if (g_config.perf.unlock_frame_rate && runstate_is_running()) {
+            run_unlocked_vblank(scon, &next_vblank, &last_shown);
+            continue;
+        }
+
         // Schedule next vblank at fixed interval (absolute deadline)
         next_vblank += vblank_interval_ns;
 
@@ -784,21 +855,7 @@ static void *vblank_timer_thread(void *opaque)
             next_vblank = now;
         }
 
-        /* Flexible refresh: When the guest is late to finish a frame, delay the
-         * vblank until the frame is done, instead of making the frame wait for
-         * the vblank after this one. This is similar to what variable refresh
-         * rate displays do. The rate never goes above the normal one. */
-        if (g_config.perf.flexible_refresh && runstate_is_running() &&
-            !nv2a_wait_for_pending_flip(0)) {
-            nv2a_wait_for_pending_flip(vblank_interval_ns / SCALE_MS);
-            next_vblank = MAX(next_vblank, qemu_clock_get_ns(QEMU_CLOCK_REALTIME));
-        }
-
-        if (!qatomic_read(&qemu_exiting)) {
-            xemu_main_loop_lock();
-            process_vblank(scon);
-            xemu_main_loop_unlock();
-        }
+        deliver_vblank(scon);
     }
 
     return NULL;

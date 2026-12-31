@@ -69,10 +69,10 @@ void MainMenuGeneralView::Draw()
     Toggle("Cache shaders to disk", &g_config.perf.cache_shaders,
            "Reduce stutter in games by caching previously generated shaders");
 
-    Toggle("Flexible refresh rate (experimental)",
-           &g_config.perf.flexible_refresh,
-           "Show late frames as soon as they are done, instead of dropping to "
-           "30 FPS. May change the speed of some games");
+    Toggle("Unlock frame rate (experimental)",
+           &g_config.perf.unlock_frame_rate,
+           "Let games that hold themselves to 30 FPS run at up to 60. May make "
+           "some games run too fast");
 #if defined(_WIN32)
     if (Toggle("High priority", &g_config.perf.high_priority,
                "Ask Windows to favor xemu over other programs")) {

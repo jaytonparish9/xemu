@@ -977,6 +977,11 @@ DEF_METHOD(NV097, FLIP_INCREMENT_WRITE)
     pg->frame_time++;
 }
 
+bool nv2a_is_flip_pending(void)
+{
+    return g_nv2a && qatomic_read(&g_nv2a->pgraph.waiting_for_flip);
+}
+
 bool nv2a_wait_for_pending_flip(int timeout_ms)
 {
     NV2AState *d = g_nv2a;
@@ -1000,7 +1005,7 @@ DEF_METHOD(NV097, FLIP_STALL)
     d->pgraph.renderer->ops.flip_stall(d);
     nv2a_profile_flip_stall();
     qatomic_set(&pg->waiting_for_flip, true);
-    if (g_config.perf.flexible_refresh) {
+    if (g_config.perf.unlock_frame_rate) {
         qemu_sem_post(&flip_pending_sem);
     }
 }
