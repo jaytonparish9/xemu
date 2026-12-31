@@ -73,6 +73,28 @@ void MainMenuGeneralView::Draw()
            &g_config.perf.unlock_frame_rate,
            "Let games that hold themselves to 30 FPS run at up to 60. May make "
            "some games run too fast");
+    if (g_config.perf.unlock_frame_rate) {
+        const int min_limit = 30, max_limit = 60;
+        int limit = g_config.perf.frame_rate_limit;
+        limit = fmin(fmax(limit, min_limit), max_limit);
+
+        char buf[64];
+        snprintf(buf, sizeof(buf), "Hold games to a steady rate (%d FPS)",
+                 limit);
+        float v = (float)(limit - min_limit) / (max_limit - min_limit);
+        Slider("Frame rate limit", &v, buf);
+        limit = min_limit + (int)roundf(v * (max_limit - min_limit));
+
+        // For picking an exact number
+        if (ImGui::Button("-1 FPS") && limit > min_limit) {
+            limit--;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("+1 FPS") && limit < max_limit) {
+            limit++;
+        }
+        g_config.perf.frame_rate_limit = limit;
+    }
 #if defined(_WIN32)
     if (Toggle("High priority", &g_config.perf.high_priority,
                "Ask Windows to favor xemu over other programs")) {
