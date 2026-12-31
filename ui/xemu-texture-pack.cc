@@ -22,6 +22,7 @@
 #include <cinttypes>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -41,6 +42,9 @@ static const unsigned int max_pending_dumps = 512;
 
 static std::atomic<uint32_t> g_generation{ 1 };
 
+/* The folder settings are changed by the UI and read by the renderer thread */
+static std::mutex g_dir_mutex;
+
 struct DumpJob {
     std::string path;
     unsigned int width, height;
@@ -57,24 +61,51 @@ void xemu_texture_pack_reload(void)
     g_generation++;
 }
 
-static char *get_dir(const char *name)
+static char *get_dir(const char **setting, const char *name, bool create)
 {
-    char *path = g_build_filename(xemu_settings_get_base_path(), "textures",
-                                  name, NULL);
-    if (g_mkdir_with_parents(path, 0755)) {
+    char *path;
+    {
+        std::lock_guard<std::mutex> lock(g_dir_mutex);
+        if (*setting && **setting) {
+            path = g_strdup(*setting);
+        } else {
+            path = g_build_filename(xemu_settings_get_base_path(), "textures",
+                                    name, NULL);
+        }
+    }
+    if (create && g_mkdir_with_parents(path, 0755)) {
         fprintf(stderr, "texture pack: failed to create %s\n", path);
     }
     return path;
 }
 
-char *xemu_texture_pack_get_dump_dir(void)
+static void set_dir(const char **setting, const char *path)
 {
-    return get_dir("dump");
+    {
+        std::lock_guard<std::mutex> lock(g_dir_mutex);
+        xemu_settings_set_string(setting, path);
+    }
+    xemu_texture_pack_reload();
 }
 
-char *xemu_texture_pack_get_replace_dir(void)
+char *xemu_texture_pack_get_dump_dir(bool create)
 {
-    return get_dir("replace");
+    return get_dir(&g_config.display.textures.dump_dir, "dump", create);
+}
+
+char *xemu_texture_pack_get_replace_dir(bool create)
+{
+    return get_dir(&g_config.display.textures.replace_dir, "replace", create);
+}
+
+void xemu_texture_pack_set_dump_dir(const char *path)
+{
+    set_dir(&g_config.display.textures.dump_dir, path);
+}
+
+void xemu_texture_pack_set_replace_dir(const char *path)
+{
+    set_dir(&g_config.display.textures.replace_dir, path);
 }
 
 static void dump_worker(gpointer data, gpointer user_data)
@@ -105,13 +136,14 @@ static GThreadPool *get_dump_pool(void)
 static std::string get_dump_path(uint64_t hash, unsigned int width,
                                  unsigned int height)
 {
-    static char *dir = xemu_texture_pack_get_dump_dir();
+    char *dir = xemu_texture_pack_get_dump_dir(true);
     char *name =
         g_strdup_printf("%016" PRIx64 "_%ux%u.png", hash, width, height);
     char *path = g_build_filename(dir, name, NULL);
     std::string result(path);
     g_free(path);
     g_free(name);
+    g_free(dir);
     return result;
 }
 
@@ -221,7 +253,7 @@ uint8_t *xemu_texture_pack_load(uint64_t hash, unsigned int *width,
     uint32_t generation = g_generation.load();
     if (index_generation != generation) {
         index.clear();
-        char *dir = xemu_texture_pack_get_replace_dir();
+        char *dir = xemu_texture_pack_get_replace_dir(true);
         scan(dir, 0, index);
         fprintf(stderr, "texture pack: %zu replacement(s) found in %s\n",
                 index.size(), dir);

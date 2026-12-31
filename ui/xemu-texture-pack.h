@@ -29,9 +29,14 @@ extern "C" {
 uint32_t xemu_texture_pack_get_generation(void);
 void xemu_texture_pack_reload(void);
 
-/* Returned paths are created if needed. Caller must g_free the result. */
-char *xemu_texture_pack_get_dump_dir(void);
-char *xemu_texture_pack_get_replace_dir(void);
+/* Get the folder in use, optionally making sure that it exists. Caller must
+ * g_free the result. */
+char *xemu_texture_pack_get_dump_dir(bool create);
+char *xemu_texture_pack_get_replace_dir(bool create);
+
+/* Choose a folder. An empty path selects the default folder. */
+void xemu_texture_pack_set_dump_dir(const char *path);
+void xemu_texture_pack_set_replace_dir(const char *path);
 
 /* To be called from the renderer thread only */
 bool xemu_texture_pack_should_dump(uint64_t hash, unsigned int width,

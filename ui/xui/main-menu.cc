@@ -784,16 +784,24 @@ void MainMenuDisplayView::Draw()
                "Save textures to the dump folder as the game uses them")) {
         xemu_texture_pack_reload();
     }
+    char *replace_dir = xemu_texture_pack_get_replace_dir(false);
+    FilePicker("Replace folder", replace_dir, nullptr, 0, true,
+               xemu_texture_pack_set_replace_dir);
+    g_free(replace_dir);
+    char *dump_dir = xemu_texture_pack_get_dump_dir(false);
+    FilePicker("Dump folder", dump_dir, nullptr, 0, true,
+               xemu_texture_pack_set_dump_dir);
+    g_free(dump_dir);
     if (ImGui::Button("Reload textures")) {
         xemu_texture_pack_reload();
     }
     ImGui::SameLine();
     if (ImGui::Button("Open replace folder")) {
-        OpenTextureFolder(xemu_texture_pack_get_replace_dir());
+        OpenTextureFolder(xemu_texture_pack_get_replace_dir(true));
     }
     ImGui::SameLine();
     if (ImGui::Button("Open dump folder")) {
-        OpenTextureFolder(xemu_texture_pack_get_dump_dir());
+        OpenTextureFolder(xemu_texture_pack_get_dump_dir(true));
     }
 
     SectionTitle("Window");

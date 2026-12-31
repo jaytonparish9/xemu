@@ -239,7 +239,9 @@ display:
       default: 1
   textures:
     dump: bool
+    dump_dir: string
     replace: bool
+    replace_dir: string
   filtering:
     type: enum
     values: [linear, nearest]
