@@ -24,10 +24,11 @@
 #include "hw/xbox/nv2a/pgraph/swizzle.h"
 #include "hw/xbox/nv2a/pgraph/s3tc.h"
 #include "hw/xbox/nv2a/pgraph/texture.h"
+#include "hw/xbox/nv2a/pgraph/texture_replace.h"
 #include "debug.h"
 #include "renderer.h"
 
-static TextureBinding* generate_texture(const TextureShape s, const uint8_t *texture_data, const uint8_t *palette_data);
+static TextureBinding* generate_texture(const TextureShape s, const uint8_t *texture_data, const uint8_t *palette_data, const TextureReplacement *rep);
 static void texture_binding_destroy(gpointer data);
 
 struct pgraph_texture_possibly_dirty_struct {
@@ -213,6 +214,14 @@ void pgraph_gl_bind_textures(NV2AState *d)
 
     NV2A_GL_DGROUP_BEGIN("%s", __func__);
 
+    uint32_t replace_generation = pgraph_texture_replace_generation();
+    if (r->texture_replace_generation != replace_generation) {
+        r->texture_replace_generation = replace_generation;
+        for (i = 0; i < NV2A_MAX_TEXTURES; i++) {
+            pg->texture_dirty[i] = true;
+        }
+    }
+
     for (i=0; i<NV2A_MAX_TEXTURES; i++) {
         bool enabled = pgraph_is_texture_enabled(pg, i);
         /* FIXME: What happens if texture is disabled but stage is active? */
@@ -319,6 +328,7 @@ void pgraph_gl_bind_textures(NV2AState *d)
         key.state = state;
         key.texture_vram_offset = texture_vram_offset;
         key.texture_length = length;
+        key.replace_generation = replace_generation;
         if (is_indexed) {
             key.palette_vram_offset = palette_vram_offset;
             key.palette_length = palette_length;
@@ -359,6 +369,9 @@ void pgraph_gl_bind_textures(NV2AState *d)
             must_destroy = key_out->binding->draw_time ||
                            (possibly_dirty &&
                             (key_out->binding->data_hash != tex_data_hash));
+        } else if (key_out->binding && key_out->binding->replaced) {
+            // The surface can't be rendered into a replaced texture
+            must_destroy = true;
         }
 
         if (must_destroy) {
@@ -368,9 +381,16 @@ void pgraph_gl_bind_textures(NV2AState *d)
 
         if (key_out->binding == NULL) {
             // Must create the texture
-            key_out->binding = generate_texture(state, texture_data, palette_data);
+            TextureReplacement *rep =
+                surf_to_tex ? NULL :
+                              pgraph_texture_replace(&state, tex_data_hash,
+                                                     texture_data,
+                                                     palette_data);
+            key_out->binding =
+                generate_texture(state, texture_data, palette_data, rep);
             key_out->binding->data_hash = tex_data_hash;
-            key_out->binding->scale = 1;
+            key_out->binding->scale = rep ? rep->scale : 1;
+            pgraph_texture_replacement_free(rep);
         } else {
             // Saved an upload! Reuse existing texture in graphics memory.
             glBindTexture(key_out->binding->gl_target,
@@ -646,7 +666,8 @@ static void upload_gl_texture(GLenum gl_target,
 
 static TextureBinding* generate_texture(const TextureShape s,
                                         const uint8_t *texture_data,
-                                        const uint8_t *palette_data)
+                                        const uint8_t *palette_data,
+                                        const TextureReplacement *rep)
 {
     ColorFormatInfo f = kelvin_color_format_gl_map[s.color_format];
 
@@ -686,7 +707,16 @@ static TextureBinding* generate_texture(const TextureShape s,
                    s.dimensionality, s.cubemap ? " (Cubemap)" : "",
                    s.width, s.height, s.depth);
 
-    if (gl_target == GL_TEXTURE_CUBE_MAP) {
+    if (rep) {
+        assert(gl_target == GL_TEXTURE_2D);
+        nv2a_profile_inc_counter(NV2A_PROF_TEX_UPLOAD);
+        for (unsigned int level = 0; level < rep->levels; level++) {
+            glTexImage2D(gl_target, level, GL_RGBA8, rep->level[level].width,
+                         rep->level[level].height, 0, GL_RGBA,
+                         GL_UNSIGNED_BYTE,
+                         rep->data + rep->level[level].offset);
+        }
+    } else if (gl_target == GL_TEXTURE_CUBE_MAP) {
         unsigned int block_size;
         if (f.gl_internal_format == GL_COMPRESSED_RGBA_S3TC_DXT1_EXT) {
             block_size = 8;
@@ -733,15 +763,18 @@ static TextureBinding* generate_texture(const TextureShape s,
     }
 
     /* Linear textures don't support mipmapping */
-    if (!f.linear) {
+    if (rep) {
+        glTexParameteri(gl_target, GL_TEXTURE_BASE_LEVEL, 0);
+        glTexParameteri(gl_target, GL_TEXTURE_MAX_LEVEL, rep->levels - 1);
+    } else if (!f.linear) {
         glTexParameteri(gl_target, GL_TEXTURE_BASE_LEVEL,
             s.min_mipmap_level);
         glTexParameteri(gl_target, GL_TEXTURE_MAX_LEVEL,
             s.levels - 1);
     }
 
-    if (f.gl_swizzle_mask[0] != 0 || f.gl_swizzle_mask[1] != 0
-        || f.gl_swizzle_mask[2] != 0 || f.gl_swizzle_mask[3] != 0) {
+    if (!rep && (f.gl_swizzle_mask[0] != 0 || f.gl_swizzle_mask[1] != 0
+        || f.gl_swizzle_mask[2] != 0 || f.gl_swizzle_mask[3] != 0)) {
         glTexParameteriv(gl_target, GL_TEXTURE_SWIZZLE_RGBA,
                          (const GLint *)f.gl_swizzle_mask);
     }
@@ -759,6 +792,7 @@ static TextureBinding* generate_texture(const TextureShape s,
     ret->addrv = 0xFFFFFFFF;
     ret->addrp = 0xFFFFFFFF;
     ret->border_color_set = false;
+    ret->replaced = rep != NULL;
     return ret;
 }
 

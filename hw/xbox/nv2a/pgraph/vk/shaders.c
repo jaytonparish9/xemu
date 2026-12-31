@@ -470,6 +470,8 @@ static void update_shader_uniforms(PGRAPHState *pg)
                                              ->key.state.color_format];
         if (!f_basic.linear) {
             scale = 1.0;
+        } else if (r->texture_bindings[i]->replaced) {
+            scale = r->texture_bindings[i]->replacement_scale;
         }
 
         psh_values.texScale[i] = scale;

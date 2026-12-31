@@ -5,6 +5,7 @@ specific_ss.add(files(
 	's3tc.c',
 	'swizzle.c',
 	'texture.c',
+	'texture_replace.c',
 	'vertex.c',
 	))
 if have_renderdoc

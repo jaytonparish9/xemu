@@ -81,6 +81,7 @@ typedef struct TextureBinding {
     bool border_color_set;
     GLenum gl_target;
     GLuint gl_texture;
+    bool replaced;
 } TextureBinding;
 
 typedef struct ShaderModuleCacheKey {
@@ -150,6 +151,7 @@ typedef struct TextureKey {
     hwaddr texture_length;
     hwaddr palette_vram_offset;
     hwaddr palette_length;
+    uint32_t replace_generation;
 } TextureKey;
 
 typedef struct TextureLruNode {
@@ -192,6 +194,7 @@ typedef struct PGRAPHGLState {
 
     TextureBinding *texture_binding[NV2A_MAX_TEXTURES];
     Lru texture_cache;
+    uint32_t texture_replace_generation;
     TextureLruNode *texture_cache_entries;
 
     Lru shader_cache;

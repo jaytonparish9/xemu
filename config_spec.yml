@@ -237,6 +237,9 @@ display:
     surface_scale:
       type: integer
       default: 1
+  textures:
+    dump: bool
+    replace: bool
   filtering:
     type: enum
     values: [linear, nearest]

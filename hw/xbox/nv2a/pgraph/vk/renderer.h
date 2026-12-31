@@ -207,6 +207,7 @@ typedef struct TextureKey {
     uint32_t address;
     uint32_t border_color;
     uint32_t max_anisotropy;
+    uint32_t replace_generation;
 } TextureKey;
 
 typedef struct TextureBinding {
@@ -221,6 +222,8 @@ typedef struct TextureBinding {
     uint64_t hash;
     unsigned int draw_time;
     uint32_t submit_time;
+    bool replaced;
+    float replacement_scale;
 } TextureBinding;
 
 typedef struct QueryReport {
@@ -398,6 +401,7 @@ typedef struct PGRAPHVkState {
     TextureBinding *texture_bindings[NV2A_MAX_TEXTURES];
     TextureBinding dummy_texture;
     bool texture_bindings_changed;
+    uint32_t texture_replace_generation;
     VkFormatProperties *texture_format_properties;
 
     Lru shader_cache;

@@ -38,6 +38,7 @@
 #include "../xemu-version.h"
 #include "../xemu-net.h"
 #include "../xemu-os-utils.h"
+#include "../xemu-texture-pack.h"
 #include "../xemu-xbe.h"
 
 #include "../thirdparty/fatx/fatx.h"
@@ -737,6 +738,16 @@ void MainMenuInputView::PopulateTableController(ControllerState *state)
     }
 }
 
+static void OpenTextureFolder(char *path)
+{
+    char *uri = g_filename_to_uri(path, NULL, NULL);
+    if (!uri || !SDL_OpenURL(uri)) {
+        xemu_queue_error_message("Failed to open texture folder");
+    }
+    g_free(uri);
+    g_free(path);
+}
+
 void MainMenuDisplayView::Draw()
 {
     SectionTitle("Renderer");
@@ -762,6 +773,27 @@ void MainMenuDisplayView::Draw()
                      "10x\0",
                      "Increase surface scaling factor for higher quality")) {
         nv2a_set_surface_scale_factor(rendering_scale+1);
+    }
+
+    SectionTitle("Texture packs");
+    if (Toggle("Replace textures", &g_config.display.textures.replace,
+               "Use images from the replace folder instead of game textures")) {
+        xemu_texture_pack_reload();
+    }
+    if (Toggle("Dump textures", &g_config.display.textures.dump,
+               "Save textures to the dump folder as the game uses them")) {
+        xemu_texture_pack_reload();
+    }
+    if (ImGui::Button("Reload textures")) {
+        xemu_texture_pack_reload();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Open replace folder")) {
+        OpenTextureFolder(xemu_texture_pack_get_replace_dir());
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Open dump folder")) {
+        OpenTextureFolder(xemu_texture_pack_get_dump_dir());
     }
 
     SectionTitle("Window");

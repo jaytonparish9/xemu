@@ -30,6 +30,7 @@ xemu_ss.add(files(
   'xemu.c',
   'xemu-data.c',
   'xemu-snapshots.c',
+  'xemu-texture-pack.cc',
   'xemu-thumbnail.cc',
   'xemu-widescreen.c',
 ))

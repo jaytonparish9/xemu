@@ -26,6 +26,7 @@
 #include "qemu/osdep.h"
 #include "hw/xbox/nv2a/pgraph/s3tc.h"
 #include "hw/xbox/nv2a/pgraph/swizzle.h"
+#include "hw/xbox/nv2a/pgraph/texture_replace.h"
 #include "qemu/fast-hash.h"
 #include "qemu/lru.h"
 #include "renderer.h"
@@ -473,25 +474,57 @@ static bool check_texture_possibly_dirty(NV2AState *d,
     return possibly_dirty;
 }
 
+// Replacements are always uploaded as RGBA, with no swizzle
+static const VkColorFormatInfo replacement_color_format = {
+    VK_FORMAT_R8G8B8A8_UNORM,
+};
+
+static TextureLayout *get_replacement_layout(const TextureReplacement *rep)
+{
+    TextureLayout *layout = g_malloc0(sizeof(TextureLayout));
+
+    QEMU_BUILD_BUG_ON(ARRAY_SIZE(layout->layers[0].levels) <
+                      TEXTURE_REPLACEMENT_MAX_LEVELS);
+
+    for (int i = 0; i < rep->levels; i++) {
+        layout->layers[0].levels[i] = (TextureLevel){
+            .width = rep->level[i].width,
+            .height = rep->level[i].height,
+            .depth = 1,
+            .decoded_size = rep->level[i].size,
+            .decoded_data = g_memdup2(rep->data + rep->level[i].offset,
+                                      rep->level[i].size),
+        };
+    }
+
+    return layout;
+}
+
 // FIXME: Make sure we update sampler when data matches. Should we add filtering
 // options to the textureshape?
 static void upload_texture_image(PGRAPHState *pg, int texture_idx,
-                                 TextureBinding *binding)
+                                 TextureBinding *binding,
+                                 const TextureReplacement *rep)
 {
     PGRAPHVkState *r = pg->vk_renderer_state;
     TextureShape *state = &binding->key.state;
     VkColorFormatInfo vkf = kelvin_color_format_vk_map[state->color_format];
+    if (rep) {
+        vkf = replacement_color_format;
+    }
 
     nv2a_profile_inc_counter(NV2A_PROF_TEX_UPLOAD);
 
-    g_autofree TextureLayout *layout = get_texture_layout(pg, texture_idx);
+    g_autofree TextureLayout *layout =
+        rep ? get_replacement_layout(rep) : get_texture_layout(pg, texture_idx);
     const int num_layers = state->cubemap ? 6 : 1;
+    const int num_levels = rep ? rep->levels : state->levels;
 
     // Calculate decoded texture data size
     size_t texture_data_size = 0;
     for (int layer_idx = 0; layer_idx < num_layers; layer_idx++) {
         TextureLayer *layer = &layout->layers[layer_idx];
-        for (int level_idx = 0; level_idx < state->levels; level_idx++) {
+        for (int level_idx = 0; level_idx < num_levels; level_idx++) {
             size_t size = layer->levels[level_idx].decoded_size;
             assert(size);
             texture_data_size += size;
@@ -508,7 +541,7 @@ static void upload_texture_image(PGRAPHState *pg, int texture_idx,
                           r->storage_buffers[BUFFER_STAGING_SRC].allocation,
                           (void *)&mapped_memory_ptr));
 
-    int num_regions = num_layers * state->levels;
+    int num_regions = num_layers * num_levels;
     g_autofree VkBufferImageCopy *regions =
         g_malloc0_n(num_regions, sizeof(VkBufferImageCopy));
 
@@ -518,7 +551,7 @@ static void upload_texture_image(PGRAPHState *pg, int texture_idx,
     for (int layer_idx = 0; layer_idx < num_layers; layer_idx++) {
         TextureLayer *layer = &layout->layers[layer_idx];
         NV2A_VK_DPRINTF("Layer %d", layer_idx);
-        for (int level_idx = 0; level_idx < state->levels; level_idx++) {
+        for (int level_idx = 0; level_idx < num_levels; level_idx++) {
             TextureLevel *level = &layer->levels[level_idx];
             NV2A_VK_DPRINTF(" - Level %d, w=%d h=%d d=%d @ %08" HWADDR_PRIx,
                             level_idx, level->width, level->height,
@@ -588,7 +621,7 @@ static void upload_texture_image(PGRAPHState *pg, int texture_idx,
     // Release decoded texture data
     for (int layer_idx = 0; layer_idx < num_layers; layer_idx++) {
         TextureLayer *layer = &layout->layers[layer_idx];
-        for (int level_idx = 0; level_idx < state->levels; level_idx++) {
+        for (int level_idx = 0; level_idx < num_levels; level_idx++) {
             g_free(layer->levels[level_idx].decoded_data);
         }
     }
@@ -1118,6 +1151,7 @@ static void create_texture(PGRAPHState *pg, int texture_idx)
     key.address = address;
     key.border_color = border_color_pack32;
     key.max_anisotropy = max_anisotropy;
+    key.replace_generation = r->texture_replace_generation;
 
     bool possibly_dirty = false;
     bool possibly_dirty_checked = false;
@@ -1183,14 +1217,34 @@ static void create_texture(PGRAPHState *pg, int texture_idx)
         }
     }
 
+    TextureReplacement *rep = NULL;
+    bool content_changed =
+        !surface_to_texture &&
+        (!binding_found || snode->draw_time ||
+         (possibly_dirty && content_hash != snode->hash));
+    if (content_changed) {
+        rep = pgraph_texture_replace(&state, content_hash, texture_data,
+                                     palette_data);
+    }
+
+    // A replacement has its own size and format, so the image must be created
+    // again when switching from or to one.
+    if (binding_found &&
+        (rep || (snode->replaced && (surface_to_texture || content_changed)))) {
+        pgraph_vk_finish(pg, VK_FINISH_REASON_NEED_BUFFER_SPACE);
+        texture_cache_release_node_resources(r, snode);
+        snode->draw_time = 0;
+        binding_found = false;
+    }
+
     if (binding_found) {
         if (surface_to_texture) {
             if (surface->draw_time != snode->draw_time) {
                 copy_surface_to_texture(pg, surface, snode);
             }
         } else {
-            if (snode->draw_time || (possibly_dirty && content_hash != snode->hash)) {
-                upload_texture_image(pg, texture_idx, snode);
+            if (content_changed) {
+                upload_texture_image(pg, texture_idx, snode, NULL);
                 snode->hash = content_hash;
                 snode->draw_time = 0;
             }
@@ -1207,8 +1261,13 @@ static void create_texture(PGRAPHState *pg, int texture_idx)
     snode->current_layout = VK_IMAGE_LAYOUT_UNDEFINED;
     snode->possibly_dirty = false;
     snode->hash = content_hash;
+    snode->replaced = rep != NULL;
+    snode->replacement_scale = rep ? rep->scale : 1.0f;
 
     VkColorFormatInfo vkf = kelvin_color_format_vk_map[state.color_format];
+    if (rep) {
+        vkf = replacement_color_format;
+    }
     assert(vkf.vk_format != 0);
     assert(0 < state.dimensionality);
     assert(state.dimensionality < ARRAY_SIZE(dimensionality_to_vk_image_type));
@@ -1235,6 +1294,12 @@ static void create_texture(PGRAPHState *pg, int texture_idx)
     if (surface_to_texture) {
         pgraph_apply_scaling_factor(pg, &image_create_info.extent.width,
                                         &image_create_info.extent.height);
+    }
+
+    if (rep) {
+        image_create_info.extent.width = rep->level[0].width;
+        image_create_info.extent.height = rep->level[0].height;
+        image_create_info.mipLevels = rep->levels;
     }
 
     VmaAllocationCreateInfo alloc_create_info = {
@@ -1324,7 +1389,7 @@ static void create_texture(PGRAPHState *pg, int texture_idx)
     unsigned int min_filter = GET_MASK(filter, NV_PGRAPH_TEXFILTER0_MIN);
     assert(min_filter < ARRAY_SIZE(pgraph_texture_min_filter_vk_map));
 
-    if (is_linear_filter_supported_for_format(r, state.color_format)) {
+    if (rep || is_linear_filter_supported_for_format(r, state.color_format)) {
         vk_mag_filter = pgraph_texture_min_filter_vk_map[mag_filter];
         vk_min_filter = pgraph_texture_min_filter_vk_map[min_filter];
     } else {
@@ -1352,6 +1417,13 @@ static void create_texture(PGRAPHState *pg, int texture_idx)
     uint32_t sampler_max_anisotropy =
         MIN(r->device_props.limits.maxSamplerAnisotropy, max_anisotropy);
 
+    float min_lod = MIN(state.min_mipmap_level, state.levels - 1);
+    float max_lod = MIN(state.max_mipmap_level, state.levels - 1);
+    if (rep) {
+        min_lod = 0.0;
+        max_lod = rep->levels - 1;
+    }
+
     VkSamplerCreateInfo sampler_create_info = {
         .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
         .magFilter = vk_mag_filter,
@@ -1371,8 +1443,8 @@ static void create_texture(PGRAPHState *pg, int texture_idx)
         .compareOp = VK_COMPARE_OP_ALWAYS,
         .mipmapMode = mipmap_nearest ? VK_SAMPLER_MIPMAP_MODE_NEAREST :
                                        VK_SAMPLER_MIPMAP_MODE_LINEAR,
-        .minLod = mipmap_en ? MIN(state.min_mipmap_level, state.levels - 1) : 0.0,
-        .maxLod = mipmap_en ? MIN(state.max_mipmap_level, state.levels - 1) : 0.0,
+        .minLod = mipmap_en ? min_lod : 0.0,
+        .maxLod = mipmap_en ? max_lod : 0.0,
         .mipLodBias = lod_bias,
         .pNext = sampler_next_struct,
     };
@@ -1387,9 +1459,10 @@ static void create_texture(PGRAPHState *pg, int texture_idx)
     if (surface_to_texture) {
         copy_surface_to_texture(pg, surface, snode);
     } else {
-        upload_texture_image(pg, texture_idx, snode);
+        upload_texture_image(pg, texture_idx, snode, rep);
         snode->draw_time = 0;
     }
+    pgraph_texture_replacement_free(rep);
 
     NV2A_VK_DGROUP_END();
 }
@@ -1427,6 +1500,14 @@ void pgraph_vk_bind_textures(NV2AState *d)
 
     r->texture_bindings_changed = false;
 
+    uint32_t replace_generation = pgraph_texture_replace_generation();
+    if (r->texture_replace_generation != replace_generation) {
+        r->texture_replace_generation = replace_generation;
+        for (int i = 0; i < NV2A_MAX_TEXTURES; i++) {
+            pg->texture_dirty[i] = true;
+        }
+    }
+
     if (!check_textures_dirty(pg)) {
         NV2A_VK_DPRINTF("Not dirty");
         NV2A_VK_DGROUP_END();
@@ -1461,6 +1542,7 @@ static void texture_cache_entry_init(Lru *lru, LruNode *node, const void *state)
     snode->draw_time = 0;
     snode->hash = 0;
     snode->possibly_dirty = false;
+    snode->replaced = false;
 }
 
 static void texture_cache_release_node_resources(PGRAPHVkState *r, TextureBinding *snode)
