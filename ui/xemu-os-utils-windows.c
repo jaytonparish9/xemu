@@ -59,3 +59,12 @@ const char *xemu_get_os_info(void)
 
     return buffer;
 }
+
+void xemu_set_high_priority(bool enable)
+{
+    if (!SetPriorityClass(GetCurrentProcess(), enable ? HIGH_PRIORITY_CLASS :
+                                                        NORMAL_PRIORITY_CLASS)) {
+        fprintf(stderr, "Failed to set process priority (%lu)\n",
+                GetLastError());
+    }
+}

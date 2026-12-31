@@ -256,8 +256,11 @@ void pgraph_renderer_register(const PGRAPHRenderer *renderer)
     renderers[renderer->type] = renderer;
 }
 
+static QemuSemaphore flip_pending_sem;
+
 void pgraph_init(NV2AState *d)
 {
+    qemu_sem_init(&flip_pending_sem, 0);
     g_nv2a = d;
 
     PGRAPHState *pg = &d->pgraph;
@@ -974,13 +977,32 @@ DEF_METHOD(NV097, FLIP_INCREMENT_WRITE)
     pg->frame_time++;
 }
 
+bool nv2a_wait_for_pending_flip(int timeout_ms)
+{
+    NV2AState *d = g_nv2a;
+
+    if (!d) {
+        return false;
+    }
+
+    /* Forget about frames that have been shown already */
+    while (qemu_sem_timedwait(&flip_pending_sem, 0) == 0) {
+    }
+
+    return qatomic_read(&d->pgraph.waiting_for_flip) ||
+           qemu_sem_timedwait(&flip_pending_sem, timeout_ms) == 0;
+}
+
 DEF_METHOD(NV097, FLIP_STALL)
 {
     trace_nv2a_pgraph_flip_stall();
     d->pgraph.renderer->ops.surface_update(d, false, true, true);
     d->pgraph.renderer->ops.flip_stall(d);
     nv2a_profile_flip_stall();
-    pg->waiting_for_flip = true;
+    qatomic_set(&pg->waiting_for_flip, true);
+    if (g_config.perf.flexible_refresh) {
+        qemu_sem_post(&flip_pending_sem);
+    }
 }
 
 // TODO: these should be loading the dma objects from ramin here?

@@ -784,6 +784,16 @@ static void *vblank_timer_thread(void *opaque)
             next_vblank = now;
         }
 
+        /* Flexible refresh: When the guest is late to finish a frame, delay the
+         * vblank until the frame is done, instead of making the frame wait for
+         * the vblank after this one. This is similar to what variable refresh
+         * rate displays do. The rate never goes above the normal one. */
+        if (g_config.perf.flexible_refresh && runstate_is_running() &&
+            !nv2a_wait_for_pending_flip(0)) {
+            nv2a_wait_for_pending_flip(vblank_interval_ns / SCALE_MS);
+            next_vblank = MAX(next_vblank, qemu_clock_get_ns(QEMU_CLOCK_REALTIME));
+        }
+
         if (!qatomic_read(&qemu_exiting)) {
             xemu_main_loop_lock();
             process_vblank(scon);
@@ -1395,6 +1405,9 @@ int main(int argc, char **argv)
 #ifdef _WIN32
     if (g_config.display.setup_nvidia_profile) {
         setup_nvidia_profile();
+    }
+    if (g_config.perf.high_priority) {
+        xemu_set_high_priority(true);
     }
 #endif
 

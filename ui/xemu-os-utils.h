@@ -20,11 +20,17 @@
 #ifndef XEMU_OS_UTILS_H
 #define XEMU_OS_UTILS_H
 
+#include <stdbool.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 const char *xemu_get_os_info(void);
+
+#ifdef _WIN32
+void xemu_set_high_priority(bool enable);
+#endif
 
 #ifdef CONFIG_CPUID_H
 #include <cpuid.h>

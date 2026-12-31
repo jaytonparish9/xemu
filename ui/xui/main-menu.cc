@@ -69,6 +69,17 @@ void MainMenuGeneralView::Draw()
     Toggle("Cache shaders to disk", &g_config.perf.cache_shaders,
            "Reduce stutter in games by caching previously generated shaders");
 
+    Toggle("Flexible refresh rate (experimental)",
+           &g_config.perf.flexible_refresh,
+           "Show late frames as soon as they are done, instead of dropping to "
+           "30 FPS. May change the speed of some games");
+#if defined(_WIN32)
+    if (Toggle("High priority", &g_config.perf.high_priority,
+               "Ask Windows to favor xemu over other programs")) {
+        xemu_set_high_priority(g_config.perf.high_priority);
+    }
+#endif
+
     SectionTitle("Miscellaneous");
     Toggle("Skip startup animation", &g_config.general.skip_boot_anim,
            "Skip the full Xbox boot animation sequence");

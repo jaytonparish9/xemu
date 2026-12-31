@@ -378,3 +378,5 @@ perf:
   cache_shaders:
     type: bool
     default: true
+  flexible_refresh: bool
+  high_priority: bool
