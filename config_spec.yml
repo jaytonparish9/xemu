@@ -379,7 +379,4 @@ perf:
     type: bool
     default: true
   unlock_frame_rate: bool
-  frame_rate_limit:
-    type: integer
-    default: 60
   high_priority: bool
