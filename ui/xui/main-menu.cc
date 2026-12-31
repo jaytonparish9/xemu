@@ -859,7 +859,8 @@ void MainMenuDisplayView::Draw()
                      "2560x1440\0"
                      "2560x1600\0"
                      "2560x1920\0"
-                     "3840x2160\0",
+                     "3840x2160\0"
+                     "4096x2160\0",
                      "Select preferred startup window size")) {
     }
     Toggle("Vertical refresh sync", &g_config.display.window.vsync,

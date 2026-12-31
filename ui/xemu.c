@@ -1131,7 +1131,8 @@ static void display_very_early_init(DisplayOptions *o)
         {2560, 1440},
         {2560, 1600},
         {2560, 1920},
-        {3840, 2160}
+        {3840, 2160},
+        {4096, 2160}
     };
 
     if (g_config.display.window.startup_size == CONFIG_DISPLAY_WINDOW_STARTUP_SIZE_LAST_USED) {
