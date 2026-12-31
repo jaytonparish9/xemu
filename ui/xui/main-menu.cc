@@ -73,6 +73,26 @@ void MainMenuGeneralView::Draw()
            &g_config.perf.unlock_frame_rate,
            "Let games that hold themselves to 30 FPS run at up to 60. May make "
            "some games run too fast");
+    if (g_config.perf.unlock_frame_rate) {
+        static const int limits[] = { 60, 55, 50, 45, 40, 35, 30 };
+        int limit_idx = 0;
+        for (int i = 0; i < (int)IM_ARRAYSIZE(limits); i++) {
+            if (g_config.perf.frame_rate_limit <= limits[i]) {
+                limit_idx = i;
+            }
+        }
+        if (ChevronCombo("Frame rate limit", &limit_idx,
+                         "60 FPS\0"
+                         "55 FPS\0"
+                         "50 FPS\0"
+                         "45 FPS\0"
+                         "40 FPS\0"
+                         "35 FPS\0"
+                         "30 FPS\0",
+                         "Hold games to a steady rate that your PC can keep")) {
+            g_config.perf.frame_rate_limit = limits[limit_idx];
+        }
+    }
 #if defined(_WIN32)
     if (Toggle("High priority", &g_config.perf.high_priority,
                "Ask Windows to favor xemu over other programs")) {

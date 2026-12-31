@@ -790,21 +790,29 @@ static bool wait_for_flip_done(void)
  * ones whenever a finished frame is waiting and the previous frame has been
  * shown for at least one normal interval. This way neither frames that are
  * late, nor frames that the guest holds for more than one vblank (e.g. to lock
- * itself to 30 FPS), have to wait for longer than needed. */
+ * itself to 30 FPS), have to wait for longer than needed.
+ *
+ * With a frame rate limit, vblanks are held back while a finished frame is
+ * waiting for its turn. */
 static void run_unlocked_vblank(struct xemu_console *scon, int64_t *next_vblank,
                                 int64_t *last_shown)
 {
     const int max_vblanks_per_frame = 4;
-    int64_t earliest = *last_shown + vblank_interval_ns;
+    int limit = MAX(g_config.perf.frame_rate_limit, 15);
+    int64_t frame_interval_ns =
+        MAX((int64_t)vblank_interval_ns, NANOSECONDS_PER_SECOND / limit);
+    int64_t earliest = *last_shown + frame_interval_ns;
     int64_t now = qemu_clock_get_ns(QEMU_CLOCK_REALTIME);
 
-    while (now < *next_vblank) {
+    for (;;) {
         int64_t remaining = *next_vblank - now;
         if (nv2a_is_flip_pending()) {
             if (now >= earliest) {
                 break;
             }
-            SDL_DelayPrecise(MIN(remaining, earliest - now));
+            SDL_DelayPrecise(earliest - now);
+        } else if (remaining <= 0) {
+            break;
         } else if (remaining >= SCALE_MS) {
             nv2a_wait_for_pending_flip(remaining / SCALE_MS);
         } else {
